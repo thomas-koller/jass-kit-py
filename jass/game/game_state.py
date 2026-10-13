@@ -2,6 +2,7 @@
 #
 # Created by Thomas Koller on 7/23/2020
 #
+import copy
 import logging
 import numpy as np
 
@@ -79,6 +80,25 @@ class GameState:
         self.nr_played_cards: int = 0
 
         self.points = np.zeros(shape=2, dtype=np.int32)
+
+    def __deepcopy__(self, memo):
+        """
+        Copy every field, keeping current_trick a view onto tricks.
+
+        copy.deepcopy alone turns the view into an array of its own. Cards are
+        played by writing through current_trick, so in such a copy every card
+        played afterwards leaves the hand but never reaches tricks.
+        """
+        result = self.__class__.__new__(self.__class__)
+        memo[id(self)] = result
+        for key, value in self.__dict__.items():
+            if key != 'current_trick':
+                setattr(result, key, copy.deepcopy(value, memo))
+        if self.current_trick is None:
+            result.current_trick = None
+        else:
+            result.current_trick = result.tricks[result.nr_tricks]
+        return result
 
     def __eq__(self, other: 'GameState') -> bool:
         if self.nr_played_cards == 36:

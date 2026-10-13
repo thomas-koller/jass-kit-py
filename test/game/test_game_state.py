@@ -41,6 +41,49 @@ class MyTestCase(unittest.TestCase):
         # deep copy keeps value
         self.assertEqual(0, game_state_deep.hands[0, 0])
 
+    def test_deep_copy_keeps_current_trick_a_view(self):
+        # current_trick is a view onto a row of tricks, and a game is played by
+        # writing through it. A copy that turns it into an array of its own
+        # loses every card played after the copy: gone from the hand, and in
+        # no trick. Copy at every point of a game, mid trick included, and play
+        # each copy to the end.
+        rule = RuleSchieber()
+        for _ in range(5):
+            game = GameSim(rule=rule)
+            game.init_from_cards(hands=deal_random_hand(), dealer=NORTH)
+            game.action_trump(np.random.randint(6))
+            while not game.is_done():
+                copied = GameSim(rule=rule)
+                copied.init_from_state(game.state)
+                state = copied.state
+                self.assertTrue(np.shares_memory(state.current_trick, state.tricks))
+                self.assertFalse(np.shares_memory(state.tricks, game.state.tricks))
+
+                while not copied.is_done():
+                    valid = rule.get_valid_cards_from_state(copied.state)
+                    copied.action_play_card(np.random.choice(np.flatnonzero(valid)))
+                    rule.assert_invariants(copied.state)
+                    played = np.count_nonzero(copied.state.tricks > -1)
+                    self.assertEqual(36, copied.state.hands.sum() + played)
+                self.assertEqual(157, copied.state.points.sum())
+
+                valid = rule.get_valid_cards_from_state(game.state)
+                game.action_play_card(np.random.choice(np.flatnonzero(valid)))
+
+            # and the finished game, which has no current trick
+            self.assertIsNone(copy.deepcopy(game.state).current_trick)
+
+    def test_deep_copy_observation_keeps_current_trick_a_view(self):
+        game = GameSim(rule=RuleSchieber())
+        game.init_from_cards(hands=deal_random_hand(), dealer=NORTH)
+        game.action_trump(0)
+        for _ in range(6):
+            valid = game.rule.get_valid_cards_from_state(game.state)
+            game.action_play_card(np.random.choice(np.flatnonzero(valid)))
+        obs = copy.deepcopy(observation_from_state(game.state, game.state.player))
+        self.assertTrue(np.shares_memory(obs.current_trick, obs.tricks))
+        self.assertTrue((obs.current_trick == obs.tricks[obs.nr_tricks]).all())
+
     def test_eq(self):
         game_sim = GameSim(rule=RuleSchieber())
 
